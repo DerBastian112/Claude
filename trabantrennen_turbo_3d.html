@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trabantrennen Turbo 3D</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#05060f;color:#e8e4d8;font:bold 20px "Arial Narrow",Arial,sans-serif}
+canvas{display:block}
+#hud{position:fixed;top:0;left:0;right:0;padding:10px 14px;background:rgba(5,6,15,.7);font-variant-numeric:tabular-nums}
+#msg{position:fixed;top:18%;width:100%;text-align:center;font-size:32px;color:#f2c500;pointer-events:none}
+#menu{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,80vw);background:rgba(5,6,15,.9);border-top:12px solid #c4161c;border-bottom:12px solid #f2c500;padding:20px;text-align:center;cursor:pointer}
+h1{color:#f2c500;margin:0 0 12px}
+#pads{position:fixed;bottom:10px;width:100%;display:none;justify-content:center;gap:8px}
+#pads button{font:inherit;padding:18px;background:#2b3350;color:#e8e4d8;border:2px solid #8a93b5;border-radius:8px;user-select:none;touch-action:none}
+@media (pointer:coarse){#pads{display:flex}}
+</style>
+</head>
+<body>
+<div id="hud"></div><div id="msg"></div>
+<div id="menu"></div>
+<div id="pads">
+<button data-k="ArrowLeft">◀</button><button data-k="ArrowRight">▶</button>
+<button data-k="ArrowDown">Bremse</button><button data-k="ArrowUp">Gas</button><button data-k="Space">Turbo</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(!window.THREE){$('menu').textContent='3D-Bibliothek nicht geladen. Bitte mit Internetverbindung neu öffnen.';throw Error('three.js fehlt')}
+const T=THREE,LAPS=3,HALF=9,keys={};
+const ren=new T.WebGLRenderer({antialias:true});
+document.body.prepend(ren.domElement);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(70,1,.1,3000);
+function resize(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+scene.add(new T.HemisphereLight(0xdde4ff,0x33333f,.8));
+const sun=new T.DirectionalLight(0xffffff,.7);sun.position.set(100,200,50);scene.add(sun);
+
+const V=(x,y,z)=>new T.Vector3(x,y,z);
+const mat=c=>new T.MeshLambertMaterial({color:c,flatShading:true});
+function mesh(geo,c,x=0,y=0,z=0,parent=scene){const m=new T.Mesh(geo,c.isMaterial?c:mat(c));m.position.set(x,y,z);parent.add(m);return m}
+const box=(w,h,d,c,x,y,z,p)=>mesh(new T.BoxGeometry(w,h,d),c,x,y,z,p);
+function label(txt,w,h,bg,fg){
+  const c=document.createElement('canvas');c.width=512;c.height=512*h/w;
+  const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,512,c.height);
+  g.fillStyle=fg;g.font='bold '+c.height*.5+'px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(txt,256,c.height/2,490);
+  return new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:new T.CanvasTexture(c),side:T.DoubleSide}));
+}
+
+// Strecke
+const track=new T.CatmullRomCurve3([[0,0],[0,160],[60,260],[180,250],[210,150],[140,80],[200,0],[290,-60],[250,-170],[120,-150],[40,-170],[0,-100]].map(p=>V(p[0],0,p[1])),true);
+const LEN=track.getLength();
+function frame(s){
+  const u=(((s%LEN)+LEN)%LEN)/LEN,p=track.getPointAt(u),t=track.getTangentAt(u);
+  return{p,t,r:V(-t.z,0,t.x)};
+}
+const at=(s,x,y=0)=>{const f=frame(s);return f.p.addScaledVector(f.r,x).setY(y)};
+function ribbon(a,b,y,c1,c2){
+  const pos=[],col=[],n=400;
+  for(let i=0;i<n;i++){
+    const s=i*LEN/n,e=(i+1)*LEN/n,c=new T.Color(i%4<2?c1:c2);
+    for(const v of [at(s,a,y),at(s,b,y),at(e,a,y),at(s,b,y),at(e,b,y),at(e,a,y)]){pos.push(v.x,v.y,v.z);col.push(c.r,c.g,c.b)}
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(col,3));
+  mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
+}
+ribbon(-HALF-1,HALF+1,.05,0xc4161c,0xe8e4d8);
+ribbon(-HALF,HALF,.1,0x2b3042,0x31364a);
+ribbon(-.15,.15,.15,0xf2c500,0x2b3042);
+mesh(new T.PlaneGeometry(3000,3000),0x70707b).rotation.x=-Math.PI/2;
+
+// Himmel
+const sp=[];for(let i=0;i<900;i++){const a=Math.random()*7,h=Math.random()*1.4;sp.push(1400*Math.cos(a)*Math.cos(h),1400*Math.sin(h),1400*Math.sin(a)*Math.cos(h))}
+const sg=new T.BufferGeometry();sg.setAttribute('position',new T.Float32BufferAttribute(sp,3));
+scene.add(new T.Points(sg,new T.PointsMaterial({color:0xffffff,size:2,sizeAttenuation:false})));
+mesh(new T.SphereGeometry(70,24,16),0x2f6fc4,300,280,900);
+
+// Mondbasis, Fahnen, Krater am Rand
+for(let i=0;i<40;i++){
+  const s=i*LEN/40,x=(i%2?1:-1)*(22+(i*13)%20),p=at(s,x);
+  // nichts auf andere Streckenteile stellen
+  if(track.getSpacedPoints(200).some(q=>q.distanceTo(p)<18))continue;
+  if(i%4===0){mesh(new T.SphereGeometry(8,12,6,0,7,0,Math.PI/2),0x7fb6c9,p.x,0,p.z);box(3,3,3,0xffe08a,p.x+7,1.5,p.z)}
+  else if(i%4===1){box(.4,12,.4,0xaaaabb,p.x,6,p.z);['#000','#c4161c','#f2c500'].forEach((c,k)=>box(5,1,.2,new T.Color(c).getHex(),p.x+2.6,11.5-k,p.z))}
+  else mesh(new T.TorusGeometry(3+i%3,1,5,12),0x595964,p.x,0,p.z).rotation.x=Math.PI/2;
+}
+const sign=label('DDR Mondbasis „Juri Gagarin“',24,4,'#c4161c','#fff');
+sign.position.copy(at(30,0,9));sign.lookAt(at(0,0,9));scene.add(sign);
+[-12,12].forEach(x=>{const p=at(30,x);box(.6,11,.6,0x999999,p.x,5.5,p.z)});
+
+function trabi(c){
+  const g=new T.Group();
+  box(2.4,.9,4,c,0,1,0,g);box(2.1,.9,2,c,0,1.85,-.2,g);
+  box(2.15,.55,1.6,0x1d2a44,0,1.95,-.2,g);box(1.8,.55,2.05,0x1d2a44,0,1.95,-.2,g);
+  for(const x of [-1.15,1.15])for(const z of [-1.35,1.35])mesh(new T.CylinderGeometry(.55,.55,.4,12),0x111111,x,.55,z,g).rotation.z=Math.PI/2;
+  for(const x of [-.95,.95]){box(.25,.5,.1,0xc4161c,x,1.1,-2.02,g);box(.4,.35,.1,0xffe08a,x,1.1,2.02,g)}
+  const plate=label('DDR',1,.35,'#eee','#111');plate.position.set(0,1.05,-2.03);plate.rotation.y=Math.PI;g.add(plate);
+  box(2.5,.18,4.15,0xbbbbbb,0,.62,0,g);
+  scene.add(g);return g;
+}
+const player=trabi(0x8fc3c9);
+
+// Objekte auf der Strecke
+const things=[];
+for(let i=0;i<26;i++){
+  const s=60+i*(LEN-80)/26,x=((i*37)%11-5)*1.2,type=i%5===2?'sprit':i%6===4?'rampe':'krater';
+  const g=new T.Group();g.position.copy(at(s,x));g.lookAt(at(s,x).add(frame(s).t));scene.add(g);
+  if(type==='krater'){mesh(new T.CircleGeometry(1.7,14),0x15151c,0,.2,0,g).rotation.x=-Math.PI/2;mesh(new T.TorusGeometry(1.9,.3,5,14),0x8d8d99,0,.2,0,g).rotation.x=Math.PI/2}
+  if(type==='rampe')box(4,.3,4,0xe0a100,0,.6,0,g).rotation.x=-.25;
+  if(type==='sprit'){box(1.2,1.6,.7,0x3f7d4a,0,1.4,0,g);box(.4,.3,.4,0x3f7d4a,.3,2.35,0,g)}
+  things.push({s,x,type,g,lap:-1});
+}
+const rivals=[['Kalle',0xd9b44a,-4,39],['Uschi',0xd5664f,4,43],['Sigi',0xe6e6e6,0,46]].map(([n,c,x,v])=>({n,x,v,m:trabi(c),s:0}));
+
+const N=800,samples=Array.from({length:N},(_,i)=>frame(i*LEN/N));
+let round=0,px,pz,ang,camA,idx,state,s,x,speed,turbo,time,count,h,vy,msgT=0,best=0;
+try{best=+localStorage.getItem('trabi3dBest')||0}catch(e){}
+function reset(){
+  s=0;x=0;speed=0;idx=0;round=0;px=samples[0].p.x;pz=samples[0].p.z;ang=camA=Math.atan2(samples[0].t.x,samples[0].t.z);turbo=50;time=0;count=3;h=0;vy=0;
+  rivals.forEach((r,i)=>r.s=6+i*6);
+  things.forEach(o=>o.lap=-1);
+}
+function menu(title,line){$('menu').innerHTML=`<h1>${title}</h1><p>${line}</p><p>Pfeile oder WASD: fahren. Leertaste: Turbo.</p><p>Klicken oder Enter zum Starten</p>`;$('menu').style.display='block'}
+function start(){if(state==='count'||state==='race')return;reset();state='count';$('menu').style.display='none'}
+function say(t){$('msg').textContent=t;msgT=1.5}
+$('menu').onclick=start;
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault();if(e.code==='Enter')start()});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+document.querySelectorAll('#pads button').forEach(b=>{
+  b.onpointerdown=e=>{e.preventDefault();keys[b.dataset.k]=true};
+  b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[b.dataset.k]=false;
+});
+
+const place=()=>1+rivals.filter(r=>r.s>s).length;
+function update(dt){
+  msgT-=dt;if(msgT<0)$('msg').textContent='';
+  if(state==='count'){count-=dt;say(Math.ceil(count));if(count<=0){state='race';say('Los!')}return}
+  if(state!=='race')return;
+  time+=dt;
+  const boost=(keys.Space||keys.ShiftLeft)&&turbo>0,max=boost?68:49;
+  if(boost){turbo=Math.max(0,turbo-28*dt);speed+=40*dt}
+  else speed+=(keys.ArrowUp||keys.KeyW?22:-9)*dt;
+  if(keys.ArrowDown||keys.KeyS)speed-=40*dt;
+  if(speed>max)speed=Math.max(max,speed-25*dt);
+  if(Math.abs(x)>HALF&&!h&&speed>20)speed-=45*dt;
+  speed=Math.max(0,speed);
+  const steer=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
+  ang-=steer*1.9*Math.min(1,speed/14)*dt*(h?.3:1);
+  const before=Math.floor(s/LEN);
+  px+=Math.sin(ang)*speed*dt;pz+=Math.cos(ang)*speed*dt;
+  // nächsten Streckenpunkt in der Nähe suchen
+  let bi=idx,bd=1e9;
+  for(let k=-12;k<=12;k++){const i=(idx+k+N)%N,d=Math.hypot(samples[i].p.x-px,samples[i].p.z-pz);if(d<bd){bd=d;bi=i}}
+  let di=bi-idx;if(di>N/2)di-=N;if(di<-N/2)di+=N;
+  idx=bi;
+  const f=samples[idx],dx=px-f.p.x,dz=pz-f.p.z,along=dx*f.t.x+dz*f.t.z;
+  if(di>0&&bi<di)round++;
+  if(di<0&&bi-di>=N)round--;
+  s=round*LEN+idx*LEN/N+along;
+  x=dx*f.r.x+dz*f.r.z;
+  if(Math.abs(x)>16){const o=x-Math.sign(x)*16;px-=f.r.x*o;pz-=f.r.z*o;x-=o;speed*=.97}
+  if(Math.sin(ang)*f.t.x+Math.cos(ang)*f.t.z<-.3)say('Falsche Richtung, Genosse!');
+  const lap=Math.floor(s/LEN);
+  if(lap>before&&lap<LAPS)say(lap===LAPS-1?'Letzte Runde!':'Runde '+(lap+1));
+  if(h>0||vy>0){h+=vy*dt;vy-=7*dt;if(h<=0){h=0;vy=0}}
+  for(const o of things){
+    if(o.lap===lap||h>1||Math.abs(x-o.x)>2.4||Math.abs(s-lap*LEN-o.s)>2.5)continue;
+    o.lap=lap;
+    if(o.type==='krater'){speed*=.45;say('Krater! Die Pappe knirscht.')}
+    if(o.type==='sprit'){turbo=Math.min(100,turbo+35);say('Zweitaktgemisch getankt')}
+    if(o.type==='rampe'){vy=9;h=.1;say('Sprung für den Sozialismus!')}
+  }
+  for(const r of rivals){
+    r.s+=r.v*dt;
+    if(Math.abs(r.s-s)<4&&Math.abs(r.x-x)<2.6&&h<1){speed=Math.min(speed,r.v*.8);const o=x<r.x?-1.5:1.5,q=samples[idx].r;px+=q.x*o;pz+=q.z*o;say('Rempler!')}
+  }
+  if(s>=LAPS*LEN){
+    const p=place();state='end';
+    if(!best||time<best){best=time;try{localStorage.setItem('trabi3dBest',best)}catch(e){}}
+    menu(p===1?'Held der Raumfahrt!':'Platz '+p+' von 4',`Zeit: ${time.toFixed(2)} s, Bestzeit: ${best.toFixed(2)} s`);
+  }
+}
+
+function put(m,d,off,y){m.position.copy(at(d,off,y));m.lookAt(at(d+3,off,y))}
+let last=0;
+function loop(t){
+  const dt=Math.min(.05,(t-last)/1000||0);last=t;
+  update(dt);
+  player.position.set(px,h,pz);player.rotation.y=ang;
+  rivals.forEach(r=>put(r.m,r.s,r.x,0));
+  things.forEach(o=>o.g.visible=!(o.type==='sprit'&&o.lap===Math.floor(s/LEN)));
+  camA+=(ang-camA)*Math.min(1,dt*9);
+  const vx=Math.sin(camA),vz=Math.cos(camA);
+  cam.position.set(px-vx*11,5+h*.7,pz-vz*11);cam.lookAt(px+vx*9,1.5+h*.5,pz+vz*9);
+  $('hud').textContent=`Runde ${Math.min(LAPS,Math.floor(s/LEN)+1)}/${LAPS}   |   Platz ${place()}/4   |   ${Math.round(speed*2.5)} km/h   |   Turbo ${Math.round(turbo)} %   |   ${time.toFixed(1)} s`;
+  ren.render(scene,cam);
+  requestAnimationFrame(loop);
+}
+reset();state='start';
+menu('Trabantrennen Turbo 3D','Drei Runden um die DDR-Mondbasis. Kanister füllen den Turbo.');
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
