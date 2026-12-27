@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sand und Wasser</title>
+<meta name="claude:search" content="Eine Sandbox für fallenden Sand mit fließendem Wasser. Man streut mit Maus oder Finger Sand, Wasser und Stein in eine Pixelwelt. Auch bekannt als Falling-Sand-Spiel.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#dfe6e8;--ink:#17303a;--btn:#fff;--line:#a9bcc2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1c22;--ink:#e3eef0;--btn:#1b2e36;--line:#38525c}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1c22;--ink:#e3eef0;--btn:#1b2e36;--line:#38525c}
+html,body{height:100%;margin:0}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:500 15px "Bricolage Grotesque",system-ui,sans-serif;display:flex;flex-direction:column;gap:10px;padding:12px}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+h1{font-size:22px;margin:0 auto 0 0}
+button{font:inherit;color:inherit;background:var(--btn);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid #e0a742;outline-offset:2px}
+label{display:flex;gap:6px;align-items:center}
+input{width:90px;accent-color:#d9a648}
+#box{flex:1;min-height:0}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;border-radius:4px;touch-action:none;cursor:crosshair}
+</style>
+</head>
+<body>
+<header>
+<h1>Sand und Wasser</h1>
+<button data-t="1" aria-pressed="true">Sand</button>
+<button data-t="2" aria-pressed="false">Wasser</button>
+<button data-t="3" aria-pressed="false">Stein</button>
+<button data-t="0" aria-pressed="false">Radierer</button>
+<label>Pinsel <input id="size" type="range" min="1" max="14" value="5"></label>
+<button id="pause">Pause</button>
+<button id="reset">Neue Welt</button>
+<button id="clear">Leeren</button>
+</header>
+<div id="box"><canvas id="c" aria-label="Welt: zum Streuen ziehen"></canvas></div>
+<script>
+const box=document.getElementById('box'),cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W,H,N,g,vel,dir,done,seen,shade,img,px;
+const E=0,S=1,A=2,R=3;
+function init(){
+  const r=box.getBoundingClientRect(),s=Math.max(3,Math.sqrt(r.width*r.height/42000));
+  W=Math.max(60,r.width/s|0);H=Math.max(60,r.height/s|0);N=W*H;
+  cv.width=W;cv.height=H;
+  g=new Uint8Array(N);vel=new Float32Array(N);dir=new Int8Array(N);done=new Uint8Array(N);seen=new Uint8Array(N);
+  shade=new Int8Array(N);for(let i=0;i<N;i++){shade[i]=Math.random()*24-12;dir[i]=Math.random()<.5?-1:1}
+  img=ctx.createImageData(W,H);px=img.data;world();
+}
+function rect(x0,y0,x1,y1,t){for(let y=y0*H|0;y<y1*H;y++)for(let x=x0*W|0;x<x1*W;x++)if(x<W&&y<H)g[y*W+x]=t}
+function world(){
+  g.fill(E);
+  rect(0,.97,1,1,R);
+  // Verbundene Gefäße links, Becken rechts
+  rect(.06,.45,.09,.9,R);rect(.22,.45,.25,.82,R);rect(.42,.45,.45,.9,R);rect(.06,.9,.45,.93,R);
+  rect(.09,.5,.22,.9,A);rect(.09,.82,.42,.9,A);
+  rect(.62,.68,.65,.97,R);rect(.65,.76,1,.97,A);
+  for(let x=W*.6|0;x<W*.88;x++){const y=(H*.28+(x-W*.6)*.35)|0;for(let k=0;k<3;k++)if(y+k<H)g[(y+k)*W+x]=R}
+}
+function swap(a,b){
+  const t=g[a];g[a]=g[b];g[b]=t;
+  const v=vel[a];vel[a]=vel[b];vel[b]=v;
+  const d=dir[a];dir[a]=dir[b];dir[b]=d;
+  const s=shade[a];shade[a]=shade[b];shade[b]=s;
+  done[a]=done[b]=1;
+}
+function step(){
+  done.fill(0);
+  const flip=Math.random()<.5;
+  for(let y=H-1;y>=0;y--)for(let k=0;k<W;k++){
+    const x=flip?k:W-1-k,i=y*W+x,t=g[i];
+    if(done[i]||(t!==S&&t!==A))continue;
+    if(y<H-1){
+      const b=i+W;
+      if(g[b]===E){
+        vel[i]=Math.min(vel[i]+.25,5);
+        let j=b,n=1+(vel[i]|0);
+        while(--n>0&&j+W<N&&g[j+W]===E)j+=W;
+        swap(i,j);continue;
+      }
+      if(t===S&&g[b]===A){ // Sand sinkt gebremst und verdrängt Wasser
+        vel[i]=0;
+        if(Math.random()<.55){swap(i,b);continue}
+      }
+      const d=Math.random()<.5?-1:1;let moved=false;
+      for(const s of [d,-d]){
+        const nx=x+s,j=b+s;
+        if(nx>=0&&nx<W&&(g[j]===E||(t===S&&g[j]===A&&Math.random()<.4))){swap(i,j);moved=true;break}
+      }
+      if(moved)continue;
+    }
+    vel[i]=0;
+    if(t===A){
+      const s=dir[i];let j=i,nx=x;
+      for(let n=0;n<5;n++){
+        if(nx+s<0||nx+s>=W||g[j+s]!==E)break;
+        j+=s;nx+=s;
+        if(j+W<N&&g[j+W]===E)break;
+      }
+      if(j!==i)swap(i,j);else dir[i]=-s;
+    }
+  }
+}
+// Druckausgleich: hohes Wasser wandert durch zusammenhängendes Wasser an tiefere Stellen
+const stack=[],mark=[];
+function level(){
+  seen.fill(0);
+  for(let s=0;s<N;s++){
+    if(g[s]!==A||seen[s])continue;
+    stack.length=0;stack.push(s);seen[s]=1;
+    const top=[],free=[];let size=0;mark.length=0;
+    while(stack.length){
+      const i=stack.pop(),x=i%W;size++;
+      if(i>=W&&g[i-W]===E)top.push(i);
+      for(const j of [x>0?i-1:-1,x<W-1?i+1:-1,i-W,i+W]){
+        if(j<0||j>=N)continue;
+        if(g[j]===A){if(!seen[j]){seen[j]=1;stack.push(j)}}
+        else if(g[j]===E&&!seen[j]){seen[j]=1;free.push(j);mark.push(j)}
+      }
+    }
+    top.sort((a,b)=>a-b);free.sort((a,b)=>b-a);
+    const max=Math.min(top.length,free.length,2+(size>>7));
+    for(let k=0;k<max;k++){
+      if((free[k]/W|0)<=(top[k]/W|0))break;
+      swap(top[k],free[k]);
+    }
+    for(const j of mark)seen[j]=0;
+  }
+}
+function draw(){
+  const dark=getComputedStyle(document.documentElement).colorScheme==='dark';
+  const air=dark?[20,38,46]:[244,248,247];
+  for(let i=0,p=0;i<N;i++,p+=4){
+    const t=g[i],n=shade[i];let r,gr,b;
+    if(t===E){[r,gr,b]=air}
+    else if(t===S){
+      const wet=g[i-1]===A||g[i+1]===A||g[i-W]===A||g[i+W]===A;
+      r=(wet?170:222)+n;gr=(wet?128:175)+n;b=(wet?70:92)+n;
+    }else if(t===A){
+      if(i>=W&&g[i-W]===E){r=130;gr=206;b=224}
+      else{const d=i>=6*W&&g[i-6*W]===A?22:0;r=43+n/4;gr=134-d+n/3;b=181-d/2+n/3}
+    }else{r=104+n;gr=112+n;b=116+n}
+    px[p]=r;px[p+1]=gr;px[p+2]=b;px[p+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+}
+let tool=S,size=5,down=false,paused=false,mx=0,my=0,lx=0,ly=0;
+function stamp(cx,cy){
+  for(let y=-size;y<=size;y++)for(let x=-size;x<=size;x++){
+    const X=cx+x,Y=cy+y;
+    if(x*x+y*y>size*size||X<0||Y<0||X>=W||Y>=H)continue;
+    const i=Y*W+X;
+    if(tool===E||tool===R){g[i]=tool;vel[i]=0}
+    else if((g[i]===E||(tool===S&&g[i]===A))&&Math.random()<(tool===S?.18:.35)){g[i]=tool;vel[i]=1}
+  }
+}
+function paint(){
+  const d=Math.max(Math.abs(mx-lx),Math.abs(my-ly)),n=Math.max(1,Math.ceil(d/Math.max(1,size)));
+  for(let k=1;k<=n;k++)stamp(Math.round(lx+(mx-lx)*k/n),Math.round(ly+(my-ly)*k/n));
+  lx=mx;ly=my;
+}
+function pos(e){const r=cv.getBoundingClientRect();mx=(e.clientX-r.left)/r.width*W|0;my=(e.clientY-r.top)/r.height*H|0}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);down=true;pos(e);lx=mx;ly=my};
+cv.onpointermove=pos;
+cv.onpointerup=cv.onpointercancel=()=>down=false;
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  tool=+b.dataset.t;
+  document.querySelectorAll('[data-t]').forEach(o=>o.setAttribute('aria-pressed',o===b));
+});
+const el=id=>document.getElementById(id);
+el('size').oninput=e=>size=+e.target.value;
+el('pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Weiter':'Pause'};
+el('reset').onclick=world;
+el('clear').onclick=()=>g.fill(E);
+let f=0;
+function loop(){
+  if(down)paint();
+  if(!paused){step();step();if(++f%2===0)level()}
+  draw();requestAnimationFrame(loop);
+}
+init();loop();
+</script>
+</body>
+</html>
